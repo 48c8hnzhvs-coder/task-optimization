@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Task Optimization</title>
+<meta name="claude:search" content="A task scheduling optimizer web app. Enter tasks with duration, deadline and importance, then compare six ordering methods including random search, deadline order, a priority rule, a genetic algorithm and a hybrid genetic algorithm. Results appear as a ranked table, bar and line charts and a schedule table, in a soft lavender theme.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#faf8ff,#17131f);--panel:light-dark(#ffffff,#211b2c);--soft:light-dark(#f0eaff,#2b2340);--line:light-dark(#e2d6fa,#3d3256);--ink:light-dark(#2e2540,#ece6f8);--sub:light-dark(#806cae,#b9a8e3);--head:light-dark(#7357ad,#c4b0f2);--btn:light-dark(#a991dc,#8f74cf);--btnh:light-dark(#8970c5,#a68ae0);--ok:light-dark(#1f7a4d,#7fd6a6);--okbg:light-dark(#e6f6ec,#1c3327);--warn:light-dark(#8a5a00,#f2c56b);--warnbg:light-dark(#fff4dc,#3a2e14);--err:light-dark(#b3261e,#ff8a80);--errbg:light-dark(#fdeceb,#3a1c1a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans JP","Hiragino Sans",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Zen Maru Gothic","Noto Sans JP",sans-serif;color:var(--head);line-height:1.2;margin:0}
+main{max-width:1180px;margin:0 auto;padding:28px 18px 48px}
+section{padding:28px 0;border-top:1px solid var(--line)}
+h2{font-size:26px;margin-bottom:14px}h3{font-size:20px;margin:26px 0 10px}
+.scroll{overflow-x:auto}
+button,select,input{font:inherit;color:inherit}
+button{background:var(--btn);color:#fff;border:0;border-radius:12px;font-weight:700;min-height:44px;padding:0 18px;cursor:pointer}
+button:hover{background:var(--btnh)}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--head);outline-offset:2px}
+button.ghost{background:transparent;color:var(--head);border:1px solid var(--line)}button.ghost:hover{background:var(--soft)}
+input,select{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:6px 10px;font-size:16px;width:100%}
+label{display:block;font-size:14px;color:var(--sub);margin-bottom:4px}
+table{border-collapse:collapse;width:100%;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{background:var(--soft);color:var(--sub);font-weight:500;font-size:14px}
+td.n,th.n{text-align:right}
+.msg{border-radius:12px;padding:12px 16px;margin:12px 0}
+.msg.ok{background:var(--okbg);color:var(--ok)}.msg.warn{background:var(--warnbg);color:var(--warn)}.msg.err{background:var(--errbg);color:var(--err)}.msg.info{background:var(--soft);color:var(--sub)}
+.cap{color:var(--sub);font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+header{padding:8px 0 26px}
+header h1{font-size:clamp(32px,6vw,48px)}
+header p{color:var(--sub);margin:8px 0 0}
+</style>
+<header>
+  <h1>📅 Task Optimization</h1>
+  <p>遺伝的アルゴリズムを用いたタスクスケジューリング最適化</p>
+</header>
+
+<style>
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:14px}
+.row>div{flex:1 1 200px}
+#tasks td{padding:4px 6px}#tasks td input{min-height:40px;border-color:transparent;background:transparent}
+#tasks td input:hover,#tasks td input:focus{border-color:var(--line);background:var(--bg)}
+#tasks .name{min-width:150px}#tasks .num{width:110px;text-align:right}
+#tasks .del{background:transparent;color:var(--sub);min-height:40px;padding:0 10px}#tasks .del:hover{color:var(--err);background:var(--errbg)}
+</style>
+<section>
+  <h2>📝 タスク設定</h2>
+  <p>タスク名、所要時間、締切、重要度を入力してください。</p>
+  <div class="row">
+    <div><label for="preset">サンプルデータ</label><select id="preset"></select></div>
+    <div style="flex:0 0 auto"><button id="loadPreset" type="button">サンプルデータを読み込む</button></div>
+  </div>
+  <div class="scroll">
+    <table id="tasks">
+      <thead><tr><th>タスク名</th><th class="n">所要時間（分）</th><th class="n">締切（分）</th><th class="n">重要度（1～5）</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <p><button id="addRow" type="button" class="ghost">＋ 行を追加</button></p>
+</section>
+
+<style>
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px}
+.slider{display:flex;gap:10px;align-items:center}.slider input{accent-color:var(--btn);padding:0;border:0;background:transparent}.slider output{min-width:3em;font-weight:700;color:var(--head)}
+.methods{display:flex;flex-wrap:wrap;gap:8px}
+.methods label{display:flex;gap:8px;align-items:center;margin:0;background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:8px 14px;color:var(--ink);font-size:15px;cursor:pointer;min-height:44px}
+.methods input{width:18px;height:18px;min-height:0;accent-color:var(--btn)}
+#run{width:100%;margin-top:22px;font-size:17px}
+.bar{height:8px;background:var(--soft);border-radius:4px;overflow:hidden;margin-top:12px}.bar i{display:block;height:100%;width:0;background:var(--btn)}
+</style>
+<section>
+  <h2>⚙️ 最適化条件</h2>
+  <div class="grid">
+    <div><label for="budget">探索回数</label><input id="budget" type="number" min="10" max="10000" step="100" value="800"></div>
+    <div><label for="pop">GAの個体数</label><input id="pop" type="number" min="10" max="200" step="5" value="40"></div>
+    <div><label for="mut">突然変異率</label><div class="slider"><input id="mut" type="range" min="0" max="1" step="0.05" value="0.2"><output id="mutOut">0.20</output></div></div>
+    <div><label for="seed">乱数シード</label><input id="seed" type="number" min="0" step="1" value="0"></div>
+  </div>
+  <h2 style="margin-top:28px">🧬 最適化手法</h2>
+  <p class="cap" style="margin-top:0">比較する手法を選択してください</p>
+  <div class="methods" id="methods"></div>
+  <button id="run" type="button">🚀 最適化を実行する</button>
+  <div id="runMsg"></div>
+</section>
+
+<style>
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:14px;margin-top:14px}
+.metric{background:var(--soft);border:1px solid var(--line);border-radius:15px;padding:15px}
+.metric span{display:block;color:var(--sub);font-size:14px}.metric b{display:block;font-size:30px;color:var(--head);font-family:"Zen Maru Gothic",sans-serif}
+.chart{background:var(--panel);border:1px solid var(--line);border-radius:12px;height:360px}
+.dl{display:flex;flex-wrap:wrap;gap:10px}
+</style>
+<section id="results" hidden>
+  <h2>📊 最適化結果</h2>
+  <div id="staleMsg"></div>
+  <div id="resultBody">
+    <div class="scroll"><table id="resTable"></table></div>
+    <div class="msg ok" id="bestMsg"></div>
+    <div class="metrics" id="metrics"></div>
+
+    <h3>📈 最適化手法の比較</h3>
+    <div class="chart" id="cmpChart"></div>
+
+    <h3>📅 スケジュール</h3>
+    <div style="max-width:320px;margin-bottom:10px"><label for="showMethod">表示する手法</label><select id="showMethod"></select></div>
+    <div class="scroll"><table id="schedTable"></table></div>
+
+    <h3>🔍 探索履歴</h3>
+    <div id="histBox"></div>
+
+    <h3>📥 結果の保存</h3>
+    <div class="dl">
+      <button type="button" class="ghost" data-csv="result" data-act="save">比較結果をCSVでダウンロード</button>
+      <button type="button" class="ghost" data-csv="schedule" data-act="save">スケジュールをCSVでダウンロード</button>
+      <button type="button" class="ghost" data-csv="result" data-act="copy">比較結果CSVをコピー</button>
+      <button type="button" class="ghost" data-csv="schedule" data-act="copy">スケジュールCSVをコピー</button>
+    </div>
+    <div id="dlMsg"></div>
+  </div>
+</section>
+
+<section>
+  <h2>📚 研究実験データ</h2>
+  <p>タスク数と乱数条件を変化させて実施した450回の実験結果を示します。</p>
+  <div class="scroll"><table id="researchTable"></table></div>
+  <h3 style="margin-top:20px">GAとHybrid GAの平均スコア比較</h3>
+  <div class="chart" id="researchChart"></div>
+  <p class="cap">実験条件：タスク数10・20・50、各条件の乱数シードを組み合わせた450回の実験</p>
+</section>
+
+<footer class="cap" style="border-top:1px solid var(--line);padding-top:18px">Task Optimization | Genetic Algorithm Based Task Scheduling</footer>
+</main>
+
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script>
+{
+// ===== 最適化アルゴリズム（Python版 task_model / random_search / deadline / student_policy / ga / hybrid_ga の移植）=====
+// ALGO-START
+function makeRng(seed){
+  let a = (seed >>> 0) ^ 0x9e3779b9;
+  return function(){
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const randBelow = (rng, n) => Math.floor(rng() * n);
+function shuffle(arr, rng){
+  for (let i = arr.length - 1; i > 0; i--){ const j = randBelow(rng, i + 1); [arr[i], arr[j]] = [arr[j], arr[i]]; }
+}
+function sample(arr, k, rng){
+  const pool = arr.slice(), out = [];
+  for (let i = 0; i < k; i++){ const j = i + randBelow(rng, pool.length - i); [pool[i], pool[j]] = [pool[j], pool[i]]; out.push(pool[i]); }
+  return out;
+}
+const range = n => Array.from({length:n}, (_, i) => i);
+
+function evaluate(order, tasks){
+  const ids = Object.keys(tasks).map(Number);
+  if (order.length !== ids.length || new Set(order).size !== ids.length || !order.every(id => id in tasks))
+    throw new Error("タスクの重複または不足があります");
+  let current = 0, total_penalty = 0, total_delay = 0, max_delay = 0, on_time = 0;
+  const schedule = [];
+  for (const id of order){
+    const t = tasks[id], start = current, finish = start + t.duration;
+    const delay = Math.max(0, finish - t.deadline), penalty = delay * t.importance;
+    total_penalty += penalty; total_delay += delay; max_delay = Math.max(max_delay, delay);
+    if (delay === 0) on_time++;
+    schedule.push({id, name:t.name, start, finish, deadline:t.deadline, importance:t.importance, delay, penalty});
+    current = finish;
+  }
+  return {score:total_penalty, total_delay, max_delay, on_time, on_time_rate:on_time / ids.length * 100, total_time:current, schedule};
+}
+
+function randomSearch(tasks, budget = 800, seed = 0){
+  const rng = makeRng(seed), ids = Object.keys(tasks).map(Number);
+  let best = null, bestScore = Infinity; const history = [];
+  for (let i = 0; i < budget; i++){
+    const order = ids.slice(); shuffle(order, rng);
+    const s = evaluate(order, tasks).score;
+    if (s < bestScore){ bestScore = s; best = order.slice(); }
+    history.push(bestScore);
+  }
+  return [best, history];
+}
+
+function deadlineSearch(tasks){
+  return Object.keys(tasks).map(Number).sort((a, b) => tasks[a].deadline - tasks[b].deadline);
+}
+
+function priority(t, now){
+  const slack = t.deadline - now - t.duration;
+  return t.importance / t.duration / (Math.max(0, slack) + 1);
+}
+function ruleSearch(tasks){
+  const remaining = Object.keys(tasks).map(Number), order = []; let now = 0;
+  while (remaining.length){
+    let best = remaining[0], bp = priority(tasks[best], now);
+    for (const id of remaining){ const p = priority(tasks[id], now); if (p > bp){ bp = p; best = id; } }
+    order.push(best); now += tasks[best].duration; remaining.splice(remaining.indexOf(best), 1);
+  }
+  return order;
+}
+
+function crossover(p1, p2, rng){
+  const n = p1.length; if (n < 2) return p1.slice();
+  const [a, b] = sample(range(n), 2, rng).sort((x, y) => x - y);
+  const child = new Array(n).fill(null);
+  for (let i = a; i <= b; i++) child[i] = p1[i];
+  const used = new Set(child.slice(a, b + 1)), rest = p2.filter(x => !used.has(x));
+  let j = 0; for (let i = 0; i < n; i++) if (child[i] === null) child[i] = rest[j++];
+  return child;
+}
+function mutate(order, rng, rate = 0.2){
+  if (order.length >= 2 && rng() < rate){ const [i, j] = sample(range(order.length), 2, rng); [order[i], order[j]] = [order[j], order[i]]; }
+  return order;
+}
+function selectParent(pop, rng){
+  const c = sample(pop, Math.min(3, pop.length), rng);
+  let best = c[0]; for (const x of c) if (x[0] < best[0]) best = x;
+  return best[1];
+}
+function evolve(tasks, initial, budget, popSize, rate, rng, minPop){
+  const pop = [], history = []; let best = null, bestScore = Infinity, evals = 0;
+  for (const order of initial){
+    const s = evaluate(order, tasks).score; pop.push([s, order]); evals++;
+    if (s < bestScore){ bestScore = s; best = order.slice(); }
+    history.push(bestScore);
+  }
+  let population = pop;
+  while (evals < budget){
+    population.sort((x, y) => x[0] - y[0]);
+    const next = [population[0]];
+    while (next.length < minPop && evals < budget){
+      let child = crossover(selectParent(population, rng), selectParent(population, rng), rng);
+      child = mutate(child, rng, rate);
+      const s = evaluate(child, tasks).score; evals++; next.push([s, child]);
+      if (s < bestScore){ bestScore = s; best = child.slice(); }
+      history.push(bestScore);
+    }
+    population = next;
+  }
+  return [best, history];
+}
+function gaSearch(tasks, budget = 800, seed = 0, popSize = 40, rate = 0.2){
+  if (budget < 1 || popSize < 1) throw new Error("budget and population_size must be positive");
+  const rng = makeRng(seed), ids = Object.keys(tasks).map(Number), init = [];
+  for (let i = 0; i < Math.min(popSize, budget); i++){ const o = ids.slice(); shuffle(o, rng); init.push(o); }
+  return evolve(tasks, init, budget, popSize, rate, rng, Math.max(2, popSize));
+}
+function hybridGaSearch(tasks, budget = 800, seed = 0, popSize = 40, rate = 0.2){
+  if (budget < 2 || popSize < 2) throw new Error("budget and population_size must be at least 2");
+  const rng = makeRng(seed), ids = Object.keys(tasks).map(Number);
+  const init = [deadlineSearch(tasks), ruleSearch(tasks)];
+  while (init.length < Math.min(popSize, budget)){ const o = ids.slice(); shuffle(o, rng); init.push(o); }
+  return evolve(tasks, init, budget, popSize, rate, rng, popSize);
+}
+// ALGO-END
+
+// ===== 画面 =====
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+const PRESETS = {
+  "日常生活": [["レポート作成",120,180,5],["資料調査",60,120,4],["課題提出",45,240,5],["メール返信",15,60,2],["試験勉強",90,300,4]],
+  "大学・学校": [["講義課題",60,120,4],["レポート作成",120,180,5],["資料調査",60,150,3],["プレゼン準備",90,240,4],["試験勉強",120,300,5]],
+  "仕事": [["メール対応",30,60,3],["資料作成",90,180,4],["会議準備",45,120,4],["データ整理",60,240,2],["報告書作成",120,300,5]],
+  "研究活動": [["文献調査",90,180,4],["データ解析",120,300,5],["実験記録整理",45,150,3],["発表資料作成",90,240,4],["論文執筆",150,360,5]],
+  "自由設定": [["タスク1",60,120,3],["タスク2",90,180,4],["タスク3",45,240,2]]
+};
+const ALL = ["Original","Random Search","Deadline","Rule","GA","Hybrid GA"];
+
+let state = {rows: PRESETS["日常生活"].map(r => r.slice()), preset:"日常生活", budget:800, pop:40, mut:0.2, seed:0, methods:ALL.slice(), run:null, show:null};
+
+function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+function layout(extra){
+  return Object.assign({paper_bgcolor:"rgba(0,0,0,0)", plot_bgcolor:"rgba(0,0,0,0)", font:{color:css("--sub"), family:"Noto Sans JP, sans-serif"}, margin:{l:60,r:20,t:20,b:50},
+    xaxis:{gridcolor:css("--line"), zerolinecolor:css("--line")}, yaxis:{gridcolor:css("--line"), zerolinecolor:css("--line")}}, extra || {});
+}
+const PALETTE = ["#a991dc","#f2a7c3","#7cc6b6","#f4c27a","#8fb5ef","#c99ad8"];
+const plotCfg = {displaylogo:false, responsive:true};
+const plot = (el, data, lay) => { if (window.Plotly) Plotly.react(el, data, lay, plotCfg); else $(el).innerHTML = '<p class="cap" style="padding:16px">グラフを読み込めませんでした。</p>'; };
+
+// --- タスク表 ---
+function renderTasks(){
+  $("tasks").tBodies[0].innerHTML = state.rows.map((r, i) => `<tr>
+    <td><input class="name" id="t${i}n" aria-label="${i+1}行目のタスク名" value="${esc(r[0] ?? "")}"></td>
+    <td><input class="num" id="t${i}d" type="number" min="1" step="5" aria-label="${i+1}行目の所要時間" value="${esc(r[1] ?? "")}"></td>
+    <td><input class="num" id="t${i}l" type="number" min="1" step="5" aria-label="${i+1}行目の締切" value="${esc(r[2] ?? "")}"></td>
+    <td><input class="num" id="t${i}i" type="number" min="1" max="5" step="1" aria-label="${i+1}行目の重要度" value="${esc(r[3] ?? "")}"></td>
+    <td><button type="button" class="del" data-del="${i}" aria-label="${i+1}行目を削除">✕</button></td></tr>`).join("");
+}
+$("tasks").addEventListener("input", e => {
+  const m = e.target.id.match(/^t(\d+)([ndli])$/); if (!m) return;
+  const col = {n:0, d:1, l:2, i:3}[m[2]];
+  state.rows[+m[1]][col] = col === 0 ? e.target.value : (e.target.value === "" ? "" : Number(e.target.value));
+  refreshResults();
+});
+$("tasks").addEventListener("click", e => {
+  const b = e.target.closest("[data-del]"); if (!b) return;
+  state.rows.splice(+b.dataset.del, 1); renderTasks(); refreshResults();
+});
+$("addRow").addEventListener("click", () => { state.rows.push(["", "", "", ""]); renderTasks(); $(`t${state.rows.length-1}n`).focus(); refreshResults(); });
+
+$("preset").innerHTML = Object.keys(PRESETS).map(k => `<option>${esc(k)}</option>`).join("");
+$("preset").addEventListener("change", e => state.preset = e.target.value);
+$("loadPreset").addEventListener("click", () => {
+  state.rows = PRESETS[state.preset].map(r => r.slice()); state.run = null; renderTasks(); refreshResults(); $("runMsg").innerHTML = "";
+});
+
+function convertTasks(rows){
+  if (!rows.length) throw new Error("タスクを1件以上登録してください。");
+  const tasks = {};
+  rows.forEach((r, i) => {
+    const name = String(r[0] ?? "").trim();
+    if (!name) throw new Error(`${i+1}行目のタスク名を入力してください。`);
+    if ([r[1], r[2], r[3]].some(v => v === "" || v === null || isNaN(Number(v)))) throw new Error(`${i+1}行目の数値項目を入力してください。`);
+    const d = Number(r[1]), dl = Number(r[2]), imp = Number(r[3]);
+    if (!Number.isInteger(d) || d <= 0) throw new Error("所要時間は1以上の整数にしてください。");
+    if (!Number.isInteger(dl) || dl <= 0) throw new Error("締切は1以上の整数にしてください。");
+    if (!Number.isInteger(imp) || imp < 1 || imp > 5) throw new Error("重要度は1～5の整数にしてください。");
+    tasks[i + 1] = {name, duration:d, deadline:dl, importance:imp};
+  });
+  return tasks;
+}
+
+// --- 条件 ---
+for (const [id, key] of [["budget","budget"],["pop","pop"],["seed","seed"]])
+  $(id).addEventListener("input", e => state[key] = e.target.value);
+$("mut").addEventListener("input", e => { state.mut = Number(e.target.value); $("mutOut").textContent = state.mut.toFixed(2); });
+$("methods").innerHTML = ALL.map((m, i) => `<label><input type="checkbox" id="m${i}" value="${esc(m)}" checked>${esc(m)}</label>`).join("");
+$("methods").addEventListener("change", () => state.methods = ALL.filter((m, i) => $(`m${i}`).checked));
+
+function clampInt(v, lo, hi, name){
+  const n = Number(v);
+  if (v === "" || !Number.isInteger(n) || n < lo || (hi != null && n > hi)) throw new Error(`${name}は${lo}${hi != null ? "～" + hi : "以上"}の整数にしてください。`);
+  return n;
+}
+
+// --- 実行 ---
+const msg = (cls, text) => `<div class="msg ${cls}">${esc(text)}</div>`;
+$("run").addEventListener("click", async () => {
+  const out = $("runMsg");
+  try {
+    const tasks = convertTasks(state.rows);
+    if (!state.methods.length){ out.innerHTML = msg("err", "最適化手法を1つ以上選択してください。"); return; }
+    const budget = clampInt(state.budget, 10, 10000, "探索回数"), pop = clampInt(state.pop, 10, 200, "GAの個体数"), seed = clampInt(state.seed, 0, null, "乱数シード");
+    out.innerHTML = `<div class="bar"><i id="prog"></i></div><div class="msg info" id="status"></div>`;
+    const results = {}, histories = {}, methods = state.methods.slice();
+    for (const [i, m] of methods.entries()){
+      $("status").textContent = `計算中：${m}`;
+      await new Promise(r => setTimeout(r, 20));
+      let order, history = [];
+      if (m === "Original") order = Object.keys(tasks).map(Number);
+      else if (m === "Random Search") [order, history] = randomSearch(tasks, budget, seed);
+      else if (m === "Deadline") order = deadlineSearch(tasks);
+      else if (m === "Rule") order = ruleSearch(tasks);
+      else if (m === "GA") [order, history] = gaSearch(tasks, budget, seed, pop, state.mut);
+      else if (m === "Hybrid GA") [order, history] = hybridGaSearch(tasks, budget, seed, pop, state.mut);
+      results[m] = evaluate(order, tasks); histories[m] = history;
+      $("prog").style.width = `${(i + 1) / methods.length * 100}%`;
+    }
+    state.run = {sig: JSON.stringify(tasks), results, histories};
+    state.show = methods[0];
+    out.innerHTML = msg("ok", "すべての最適化が完了しました！");
+    refreshResults();
+    $("results").scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+  } catch (e){ out.innerHTML = msg("err", `エラーが発生しました：${e.message}`); }
+});
+
+// --- 結果 ---
+let resultRows = [], scheduleRows = [];
+const fmt = (v, d = 1) => Number.isInteger(v) ? String(v) : v.toFixed(d);
+function refreshResults(){
+  const run = state.run;
+  $("results").hidden = !run;
+  if (!run) return;
+  let sig = null; try { sig = JSON.stringify(convertTasks(state.rows)); } catch {}
+  const stale = sig !== run.sig;
+  $("staleMsg").innerHTML = stale ? msg("warn", "タスク内容が変更されています。新しい条件で最適化を再実行してください。") : "";
+  $("resultBody").hidden = stale;
+  if (stale) return;
+
+  resultRows = Object.entries(run.results).map(([m, r]) => ({"手法":m, "総ペナルティ":r.score, "総遅延時間（分）":r.total_delay, "最大遅延時間（分）":r.max_delay, "期限内タスク数":r.on_time, "期限内達成率（%）":r.on_time_rate}))
+    .sort((a, b) => a["総ペナルティ"] - b["総ペナルティ"]);
+  const cols = Object.keys(resultRows[0]);
+  $("resTable").innerHTML = `<thead><tr>${cols.map((c, i) => `<th class="${i ? "n" : ""}">${esc(c)}</th>`).join("")}</tr></thead><tbody>${
+    resultRows.map(r => `<tr>${cols.map((c, i) => `<td class="${i ? "n" : ""}">${esc(i ? fmt(r[c], 2) : r[c])}</td>`).join("")}</tr>`).join("")}</tbody>`;
+
+  const bestM = resultRows[0]["手法"], best = run.results[bestM];
+  $("bestMsg").textContent = `最良の結果：${bestM}`;
+  $("metrics").innerHTML = [["総ペナルティ", best.score.toFixed(1)], ["総遅延時間", `${best.total_delay} 分`], ["期限内達成率", `${best.on_time_rate.toFixed(1)}%`]]
+    .map(([k, v]) => `<div class="metric"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("");
+
+  plot("cmpChart", [{type:"bar", x:resultRows.map(r => r["手法"]), y:resultRows.map(r => r["総ペナルティ"]),
+    marker:{color:resultRows.map(r => PALETTE[ALL.indexOf(r["手法"]) % PALETTE.length])}, hovertemplate:"%{x}<br>総ペナルティ：%{y}<extra></extra>"}],
+    layout({xaxis:{title:"手法", gridcolor:css("--line")}, yaxis:{title:"総ペナルティ", gridcolor:css("--line"), zerolinecolor:css("--line")}}));
+
+  const names = Object.keys(run.results);
+  if (!names.includes(state.show)) state.show = names[0];
+  $("showMethod").innerHTML = names.map(n => `<option ${n === state.show ? "selected" : ""}>${esc(n)}</option>`).join("");
+  renderSchedule();
+}
+function renderSchedule(){
+  const run = state.run, m = state.show, r = run.results[m];
+  scheduleRows = r.schedule;
+  const cols = ["id","name","start","finish","deadline","importance","delay","penalty"];
+  $("schedTable").innerHTML = `<thead><tr>${cols.map(c => `<th class="${c === "name" ? "" : "n"}">${c}</th>`).join("")}</tr></thead><tbody>${
+    scheduleRows.map(s => `<tr>${cols.map(c => `<td class="${c === "name" ? "" : "n"}">${esc(s[c])}</td>`).join("")}</tr>`).join("")}</tbody>`;
+
+  const h = run.histories[m] || [];
+  if (h.length){
+    $("histBox").innerHTML = `<div class="chart" id="histChart"></div>`;
+    plot("histChart", [{type:"scatter", mode:"lines", x:h.map((_, i) => i + 1), y:h, line:{color:css("--btn"), width:2.5}, hovertemplate:"探索回数 %{x}<br>スコア：%{y}<extra></extra>"}],
+      layout({xaxis:{title:"探索回数", gridcolor:css("--line")}, yaxis:{title:"スコア", gridcolor:css("--line"), zerolinecolor:css("--line")}}));
+  } else $("histBox").innerHTML = msg("info", "この手法には表示できる探索履歴がありません。");
+}
+$("showMethod").addEventListener("change", e => { state.show = e.target.value; renderSchedule(); });
+
+// --- CSV ---
+function toCsv(rows){
+  if (!rows.length) return "";
+  const cols = Object.keys(rows[0]), q = v => { const s = String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  return [cols.map(q).join(","), ...rows.map(r => cols.map(c => q(r[c])).join(","))].join("\n") + "\n";
+}
+let downloads = null;
+const inArtifact = !!window.claude?.use;
+if (inArtifact) window.claude.use("downloads").then(d => downloads = d).catch(() => {});
+$("results").addEventListener("click", async e => {
+  const b = e.target.closest("[data-csv]"); if (!b) return;
+  const isResult = b.dataset.csv === "result";
+  const text = toCsv(isResult ? resultRows : scheduleRows);
+  const filename = isResult ? "optimization_results.csv" : "optimization_schedule.csv";
+  const out = $("dlMsg");
+  try {
+    if (b.dataset.act === "copy"){ await navigator.clipboard.writeText(text); out.innerHTML = msg("ok", "CSVをコピーしました。Excelやメモ帳に貼り付けて保存できます。"); return; }
+    const bom = "\uFEFF" + text;
+    if (inArtifact){
+      if (!downloads){ out.innerHTML = msg("info", "この画面ではダウンロードできません。「CSVをコピー」を使ってください。"); return; }
+      await downloads.save({filename, data: new Blob([bom], {type:"text/csv"})});
+    } else {
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bom], {type:"text/csv"})); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+    out.innerHTML = "";
+  } catch { out.innerHTML = msg("info", "保存できませんでした。「CSVをコピー」を使ってください。"); }
+});
+
+// --- 研究実験データ ---
+const research = [[10, 260.88, 249.20, 4.48], [20, 1505.64, 1201.52, 20.20], [50, 20125.68, 5083.16, 74.74]];
+$("researchTable").innerHTML = `<thead><tr><th class="n">タスク数</th><th class="n">GA平均スコア</th><th class="n">Hybrid GA平均スコア</th><th class="n">改善率（%）</th></tr></thead><tbody>${
+  research.map(r => `<tr>${r.map((v, i) => `<td class="n">${i ? v.toFixed(2) : v}</td>`).join("")}</tr>`).join("")}</tbody>`;
+function drawResearch(){
+  const x = research.map(r => `${r[0]}タスク`);
+  plot("researchChart", [
+    {type:"bar", name:"GA平均スコア", x, y:research.map(r => r[1]), marker:{color:"#c9b8ee"}},
+    {type:"bar", name:"Hybrid GA平均スコア", x, y:research.map(r => r[2]), marker:{color:"#7357ad"}}],
+    layout({barmode:"group", legend:{orientation:"h", y:1.12}, xaxis:{title:"タスク数", gridcolor:css("--line")}, yaxis:{title:"平均スコア", gridcolor:css("--line"), zerolinecolor:css("--line")}}));
+}
+
+// --- テーマ切り替え時にグラフの色を合わせる ---
+new MutationObserver(() => { drawResearch(); if (state.run && !$("resultBody").hidden) refreshResults(); })
+  .observe(document.documentElement, {attributes:true, attributeFilter:["data-theme"]});
+
+// --- 再読み込み時の状態復元 ---
+function applyState(){
+  $("preset").value = state.preset; $("budget").value = state.budget; $("pop").value = state.pop; $("seed").value = state.seed;
+  $("mut").value = state.mut; $("mutOut").textContent = Number(state.mut).toFixed(2);
+  ALL.forEach((m, i) => $(`m${i}`).checked = state.methods.includes(m));
+  renderTasks(); refreshResults(); drawResearch();
+}
+function start(saved){ if (saved && saved.rows) state = Object.assign(state, saved); applyState(); }
+window.claude?.hot?.snapshot?.(() => state);
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>
